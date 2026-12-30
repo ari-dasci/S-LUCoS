@@ -2,7 +2,7 @@
 
 [![arXiv](https://img.shields.io/badge/arXiv-2605.27254-b31b1b.svg)](https://arxiv.org/abs/2605.27254)
 
-This repository contains the code for **Class Coverage Drives Label-Free Context Selection for Tabular Foundation Models**.
+This repository contains the code for **Class Coverage Drives Low-Budget Label-Free Context Selection for Tabular Foundation Models**.
 
 Which training rows should we label when we can afford only a few examples?
 **LUCoS** embeds unlabeled rows with TabClustPFN and uses greedy K-Center to select
@@ -324,7 +324,7 @@ with TabICL v2 and TabFM.
 
 ```bibtex
 @article{ipas2026lucos,
-  title   = {Class Coverage Drives Label-Free Context Selection for Tabular Foundation Models},
+  title   = {Class Coverage Drives Low-Budget Label-Free Context Selection for Tabular Foundation Models},
   author  = {Ipas, Oroel and Gomez-Trenado, Guillermo and Romero-Zaliz, Rocio and Triguero, Isaac},
   journal = {arXiv preprint arXiv:2605.27254},
   year    = {2026}

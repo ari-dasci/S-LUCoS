@@ -2,337 +2,329 @@
 
 [![arXiv](https://img.shields.io/badge/arXiv-2605.27254-b31b1b.svg)](https://arxiv.org/abs/2605.27254)
 
-LUCoS is a label-free context selection framework for Tabular Foundation Models
-(TFMs) in low-label tabular classification. It addresses the cold-start setting:
-before any labels are available, choose which training instances should be sent
-to an oracle for annotation and then used as the in-context support set of a
-supervised TFM such as TabPFN.
+This repository contains the code for **Class Coverage Drives Label-Free Context Selection for Tabular Foundation Models**.
 
-The main idea is that distances in raw tabular space are often unreliable because
-features can be heterogeneous, differently scaled, sparse, missing, categorical,
-or nonlinearly interacting. LUCoS replaces this raw geometry with the latent
-geometry induced by an unsupervised prior-fitted clustering model. In the paper
-implementation, each unlabeled training instance is embedded with the
-TabClustPFN PIN Encoder, and K-Medoids selects real representative instances in
-that latent space.
+Which training rows should we label when we can afford only a few examples?
+**LUCoS** embeds unlabeled rows with TabClustPFN and uses greedy K-Center to select
+a diverse set of examples. The downstream model receives the selected rows with
+their original features and newly acquired labels.
 
+[Installation](#installation) · [Run one split](#run-one-split) · [Paper experiments](#reproducing-the-paper-experiments) · [Tables and figures](#statistical-analysis) · [Citation](#citation)
 
 ## Method Summary
 
-Given an unlabeled training set `D = {x_i}_{i=1}^N` and a labeling budget `K`,
-LUCoS performs:
+Let **C** be the number of classes in the task. A budget of **kC** allows up to **k × C**
+training rows in the context. For example, a binary task at 1C allows two rows. Both
+may belong to the same class because the selector only sees their features.
 
-1. **Embed training data only**: compute `z_i = phi(x_i)` using an unsupervised
-   PFN encoder. The implementation uses the TabClustPFN PIN Encoder and obtains
-   512-dimensional row representations.
-2. **Select representative medoids**: run K-Medoids on `{z_i}` with the number
-   of medoids fixed to `K`. Medoids are real training instances, so they can be
-   sent to an annotator.
-3. **Query labels once**: annotate only the selected subset.
-4. **Predict in original space**: use the selected labeled rows as the context
-   set for a supervised TFM. The paper uses TabPFN-2.5 for downstream
-   classification.
+1. **Encode the training fold.** The [TabClustPFN encoder](src/lucos/unsupervised_context_selection/encoders.py) maps each row to a latent vector using the pretrained column embedder and row interactor.
+2. **Select the context.** [Greedy K-Center](src/lucos/unsupervised_context_selection/instance_selection.py) starts from a seeded random row. Each step adds the row whose nearest selected neighbor is farthest away in Euclidean distance.
+3. **Acquire labels and predict.** Use the selected positions to retrieve the original rows and their labels. The [evaluator](src/lucos/unsupervised_context_selection/evaluators.py) predicts on the held-out test fold.
 
-Selection is label-free, test-blind, instance-faithful, and single-round. Test
-instances are not used during embedding, selection, or subset construction.
+In the analysis scripts, **LUCoS corresponds to `Latent/KCenter`**. The main comparison
+includes random sampling and six selection strategies in both the preprocessed original
+space and the TabClustPFN latent space. The six strategies are K-Medoids (K-Medoids++), greedy
+K-Center, MaxHerding, RDSS with fixed bandwidth, RDSS with median bandwidth and ZCore.
+Balanced random sampling and SSMA provide supervised reference points.
 
 ## Main Results Reported in the Paper
 
-The paper evaluates LUCoS on 67 OpenML-CC18 classification datasets after
-filtering to tasks with at most 10 classes, matching TabPFN-2.5 constraints.
-Budgets scale with the number of classes:
+LUCoS achieves the best mean rank among 13 label-free methods at **1C and 2C**.
+Its AUC advantage over random sampling is statistically significant at 1C, 2C and
+4C after correction for multiple comparisons. At 8C and above, the difference
+is no longer significant.
 
-```text
-K in {1C, 2C, 4C, 8C, 16C, 32C}
-```
+| Budget | Random AUC | LUCoS AUC | LUCoS mean rank | Adjusted p vs. random |
+| ---: | ---: | ---: | ---: | ---: |
+| 1C | 0.539 | 0.566 | 5.26 | 0.033 |
+| 2C | 0.579 | 0.615 | 4.78 | 0.005 |
+| 4C | 0.630 | 0.657 | 5.28 | 0.009 |
+| 8C | 0.679 | 0.694 | 6.18 | 0.178 |
+| 16C | 0.719 | 0.729 | 5.95 | 0.466 |
+| 32C | 0.760 | 0.757 | 6.79 | 0.433 |
 
-where `C` is the number of classes.
+The table reports mean ROC AUC with **TabPFN-3** across 38 TabArena classification
+datasets. Lower ranks are better. The last column reports paired Wilcoxon signed-rank
+tests with Benjamini–Hochberg correction within each budget.
 
-Key findings:
-
-- TabPFN is strong in few-shot regimes but highly sensitive to the chosen
-  context instances.
-- A supervised SSMA oracle exposes large headroom for context selection,
-  especially at `1C`.
-- Original-space K-Medoids helps at the smallest budgets but falls below random
-  on many datasets as the budget grows.
-- LUCoS ranks first across all six budgets under mean AUC and also transfers
-  across ACC and macro-F1 rankings.
-- The gain decomposes into two mechanisms: at `1C`, coverage from K-Medoids is
-  the main contributor; from `4C` onward, the TabClustPFN latent representation
-  becomes the decisive component.
-- Robustness checks in the paper include leave-one-dataset-out analysis,
-  progressive random dataset removal, and cross-metric rank correlation.
+**Class coverage accounts for 87–92% of the mean AUC gain at 1C–4C.** On the 30 binary
+datasets, LUCoS selects both classes at 1C in 45.9% of cases on average, compared with
+30.8% for random sampling. At 2C these rates rise to 72.4% and 53.8%, respectively.
+The [coverage analysis](scripts/analysis/coverage_analysis.py) measures how much of
+the gain persists when contexts contain the same number of classes.
 
 ## Repository Layout
 
 ```text
-.
-|--- README.md
-|--- requirements.txt
-|--- setup.py
-|--- datasets/
-|   |--- OpenML-CC18.xlsx
-|   `--- tabarena-v0.1.xlsx
-|--- scripts/
-|   |--- setup_external_libs.sh
-|   `--- external_libs/
-|--- libs/
-|   |--- TabClustPFN/
-|   |--- RDSS/
-|   |--- zcore/
-`--- src/lucos/
-    |--- unsupervised_context_selection/
-         |--- run_experiment_context_selection.py
-         |--- (rest of python code)
-    |--- SSMA/
-         |--- run_ssma_selection.py
-         |--- (rest of python code)
-    `--- utils/
+S-LUCoS/
+├── config/                         Hydra configurations for each experiment stage
+├── datasets/                       TabArena task metadata
+├── docs/                           Reproduction protocol and required input files
+├── libs/                           TabClustPFN, RDSS and ZCore submodules
+├── scripts/
+│   ├── get_encoder.py              Download and verify the encoder checkpoint
+│   ├── run_stage.py                Launch a stage on all or selected splits
+│   ├── reproduce.py                Rebuild the paper from per-split results
+│   └── analysis/                   Collect results, compute statistics and plot figures
+├── src/lucos/
+│   ├── unsupervised_context_selection/
+│   │   ├── encode.py               Compute training-fold embeddings
+│   │   ├── encoders.py             Original and latent representations
+│   │   ├── instance_selection.py   Core selection algorithms
+│   │   ├── instance_selection_ext.py  Memory-efficient selectors and oracles
+│   │   ├── evaluators.py           Downstream model interfaces
+│   │   └── run.py                  Context selection and evaluation loop
+│   ├── SSMA/                       Supervised search and published row indices
+│   └── utils/                      Data loading, preprocessing, metrics and paths
+├── tests/                          Offline checks and selector comparisons
+└── pyproject.toml                  Dependencies and command-line entry points
 ```
-
-Important generated folders:
-
-- `checkpoints/`: embeddings, selector outputs, evaluator logits, and SSMA
-  curves.
-- `results/results_LUCoS_<exp_id>/`: raw CSVs, aggregated CSVs, plots, and logs.
-
-These generated folders can become large and are not required to understand the
-source code.
 
 ## Installation
 
-The project is developed for Python 3.10. A local Conda environment under 
-`./env` is recommended.
-The project must be installed as a Python package so that all imports work correctly.
+Use Python 3.12 and Git. A CUDA GPU is recommended for the full benchmark.
+Run the commands below from a source checkout.
 
 ```bash
-conda create --prefix ./env python=3.10
-conda activate ./env
-python -m pip install -e .
+git clone --recurse-submodules https://github.com/ari-dasci/S-LUCoS.git
+cd S-LUCoS
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[models,analysis,test]"
 ```
 
-`requirements.txt` mirrors the PyPI dependencies declared in `pyproject.toml`
-for environments that prefer requirements-file based installation.
+On Windows PowerShell, replace the activation line with `.\.venv\Scripts\Activate.ps1`.
+For an existing checkout, run `git submodule update --init --recursive` to initialize
+the [submodules](.gitmodules). TabClustPFN provides the encoder implementation.
+RDSS and ZCore provide reference implementations for the [offline tests](tests).
 
-### External Libraries
+The base installation (`python -m pip install -e .`) supports encoding and sampling.
+The `models` extra installs the downstream evaluators, `analysis` adds the statistical
+and plotting dependencies, and `test` enables `python -m pytest -q`.
 
-The repository uses local submodules for methods that are not consumed as normal
-PyPI dependencies in this project:
-
-- `libs/TabClustPFN`
-- `libs/RDSS`
-- `libs/zcore`
-
-
-Install the supported external libraries with:
+### Encoder checkpoint and model access
 
 ```bash
-chmod +x scripts/setup_external_libs.sh
-scripts/setup_external_libs.sh
+python scripts/get_encoder.py
 ```
 
-The script initializes the pinned commits for `RDSS`, `TabClustPFN`, and
-`zcore`, applies local packaging files from `scripts/external_libs/`, and
-installs those three libraries with `pip install --no-build-isolation`.
+The [download script](scripts/get_encoder.py) verifies the SHA-256 checksum and saves
+the weights to `checkpoints/TabClustPFN/step-10000.ckpt`. All downstream models can
+reuse the same embeddings and selected row positions.
 
-### TabClustPFN Checkpoint
+### TabPFN API token
 
+Before running `evaluate_v3`, `evaluate_v25recon` or a new SSMA search, sign in
+to [Prior Labs](https://ux.priorlabs.ai), accept the applicable model license
+under **Licenses** and copy your API key from [Account](https://ux.priorlabs.ai/account).
 
-The pretrained TabClustPFN checkpoint is not downloaded automatically. Download the pretrained model checkpoint manually from Google Drive:
+Set **`TABPFN_TOKEN`** in the terminal where you will run LUCoS. Run the command
+for your shell, then paste the key at the hidden prompt. The token is available to
+Python processes started from that session until you close the terminal or clear it.
 
-📥 **[Download Checkpoint](https://drive.google.com/file/d/1GzZBgVXwOB8y9JM89xa7ln-la6v2sUO3/view?usp=sharing)**
+**Windows PowerShell**
 
- and place it
-at:
-
-```text
-libs/TabClustPFN/checkpoints/step-10000.ckpt
+```powershell
+$env:TABPFN_TOKEN = [System.Net.NetworkCredential]::new('', (Read-Host 'TabPFN API key' -AsSecureString)).Password
 ```
-The default LUCoS encoder reads that path unless
-`encoder.params.checkpoint_path` is overridden in the YAML configuration.
 
-
-See [official TabClustPFN repository](https://github.com/Tianqi-Zhao/TabClustPFN) for more details.
-
-
-
-### TabPFN Access
-
-Experiments using `TabPFNClassifier` may require accepting the TabPFN license
-and authenticating with PriorLabs the first time the model is downloaded. Set
-the `TABPFN_TOKEN` environment variable with:
+**Bash on Linux or macOS**
 
 ```bash
-export TABPFN_TOKEN=...
+read -r -s -p "TabPFN API key: " TABPFN_TOKEN
+echo
+export TABPFN_TOKEN
 ```
 
-TabPFN and TabICL model downloads also use Hugging Face Hub. Set `HF_TOKEN` to
-avoid unauthenticated Hub requests and to access gated model files when needed:
+To check that Python can read the token without printing it, run this in the same terminal.
 
 ```bash
-export HF_TOKEN=...
+python -c "import os; print('TABPFN_TOKEN is set' if os.getenv('TABPFN_TOKEN') else 'TABPFN_TOKEN is missing')"
 ```
+
+LUCoS passes the environment to TabPFN automatically. Keep the key out of source files,
+YAML configurations and command-line overrides. The launcher does not load `.env` files.
+To clear the token, run `Remove-Item Env:TABPFN_TOKEN` in PowerShell or `unset TABPFN_TOKEN` in Bash.
+
+Set `HF_TOKEN` for authenticated Hugging Face downloads. The first run also needs
+network access to retrieve the task data and any uncached model weights.
+
+## Run One Split
+
+Run these commands in order to encode the training rows, select contexts at all six
+budgets and evaluate them with TabICL v2 on repeat 0, fold 0.
+
+```bash
+python scripts/run_stage.py encode --datasets blood-transfusion-service-center --repeats 0 --folds 0
+python scripts/run_stage.py sample --datasets blood-transfusion-service-center --repeats 0 --folds 0
+python scripts/run_stage.py evaluate_tabicl --datasets blood-transfusion-service-center --repeats 0 --folds 0
+```
+
+After [setting the TabPFN token](#tabpfn-api-token), run TabPFN-3 on the same selections.
+
+```bash
+python scripts/run_stage.py evaluate_v3 --datasets blood-transfusion-service-center --repeats 0 --folds 0
+```
+
+For CPU execution, append `--override experiment.device=cpu` to each stage.
+The first two stages populate the shared cache. After evaluation, look for the
+TabICL records in `artifacts/experiments/lucos_tabarena_tabicl/data/raw/` and the
+TabPFN-3 records in `artifacts/experiments/lucos_tabarena_v3/data/raw/`.
 
 ## Reproducing the Paper Experiments
 
-All commands below assume the repository root as the working directory and an
-activated environment.
+### Data and splits
 
-### Main LUCoS Experiment
+The [TabArena v0.1 task list](datasets/tabarena-v0.1.xlsx) defines the benchmark. The
+[data loader](src/lucos/utils/dataset.py) filters it to **38 classification datasets**
+with at most ten classes, including 30 binary and eight multiclass tasks.
+OpenML supplies the data and the predefined train/test partitions for each task.
+The main study uses ten repeats of three folds, giving **1,140 train/test splits**.
 
-Runs the label-free comparison from the paper: random selection, original-space
-selectors, TabClustPFN-space selectors, and downstream TFM evaluation.
+Downloaded tasks are cached in `datasets/openml/`. Set `OPENML_CACHE_DIR` to reuse an
+existing cache. Preserve the training-fold row order when replaying saved selections.
 
-Run a single fold:
+### Main experiment
 
-```bash
-python src/lucos/unsupervised_context_selection/run_experiment_context_selection.py \
-  config_exp2_LUCoS.yaml \
-  --folds "[0]" \
-  --exp_id openml
-```
-
-
-Raw outputs are written to:
-
-```text
-results/results_LUCoS_openml/raw/results_LUCoS_openml_f<fold>.csv
-```
-
-### Aggregation and Plots
-
-After raw fold results exist:
+Run the following stages without split filters to process the full benchmark.
+The six budgets are 1C, 2C, 4C, 8C, 16C and 32C, capped at the training-fold size.
 
 ```bash
-cd src/lucos/unsupervised_context_selection/agg_results_and_plot
-python aggregate_results.py
-python create_plots.py
-python create_more_plots_and_figures.py
+python scripts/run_stage.py encode
+python scripts/run_stage.py sample
+python scripts/run_stage.py evaluate_v3
 ```
 
-Aggregation defaults are currently hard-coded for `EXPERIMENT_ID = "openml"` in
-`aggregate_results.py`.
+### Configuration files
 
+Each stage has a [Hydra configuration](config). After sampling, run the evaluation
+stages independently on the cached selections.
 
+| Stage | Purpose | Budgets |
+| --- | --- | --- |
+| [`encode`](config/encode.yaml) | Compute TabClustPFN embeddings once per training split. | All |
+| [`sample`](config/sample.yaml) | Select rows in the original and latent spaces. | 1C–32C |
+| [`evaluate_v3`](config/evaluate_v3.yaml) | Evaluate the main comparison with TabPFN-3. | 1C–32C |
+| [`evaluate_v25recon`](config/evaluate_v25recon.yaml) | Recheck random sampling, K-Medoids with BUILD initialization and K-Center with TabPFN-2.5. | 1C–32C |
+| [`evaluate_tabicl`](config/evaluate_tabicl.yaml) | Evaluate with TabICL v2. | 1C–4C |
+| [`evaluate_tabicl_large`](config/evaluate_tabicl_large.yaml) | Extend the TabICL v2 comparison. | 8C–32C |
+| [`evaluate_tabfm`](config/evaluate_tabfm.yaml) | Evaluate with TabFM. | 1C–4C |
+| [`evaluate_tabfm_large`](config/evaluate_tabfm_large.yaml) | Extend the TabFM comparison. | 8C–32C |
+| [`balanced_oracle`](config/balanced_oracle.yaml) | Sample by class using training labels and evaluate with TabPFN-3. | 1C–4C |
+| [`ssma_oracle`](config/ssma_oracle.yaml) | Evaluate supervised SSMA contexts on repeat 0, fold 0. | 1C–4C |
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-### TabPFN Context Sensitivity and SSMA Oracle
-
-The SSMA experiment estimates supervised oracle-like headroom and is not a
-deployable cold-start method because it uses labels and validation feedback.
-
-Use the provided SSMA checkpoints if available, then evaluate the fold reported
-in the paper with:
+Use `--datasets`, `--repeats` and `--folds` to restrict a stage. Each option accepts
+multiple space-separated values. For example, the following command evaluates the
+first two repeats of fold 0 after their contexts have been sampled.
 
 ```bash
-python src/lucos/unsupervised_context_selection/run_experiment_context_selection.py \
-  config_exp1_SSMA.yaml \
-  --folds "[0]" \
-  --exp_id openml
+python scripts/run_stage.py evaluate_tabicl --repeats 0 1 --folds 0
 ```
 
-To recompute SSMA searches, run:
+Pass `--override` once per Hydra setting. The benchmark filters live under `benchmark`,
+the selectors under `instance_selection` and the models under `evaluation`.
+`experiment.subsampler_nclasses_multipliers` sets the budget multipliers.
+Keep the budgets and seeds consistent between sampling and evaluation.
+
+### Supervised references
+
+The balanced oracle uses training labels to draw a class-balanced context.
+SSMA searches for a subset that maximizes validation AUC with TabPFN-2.5.
+Both methods use labels during selection, so the paper reports them separately.
 
 ```bash
-python src/lucos/SSMA/run_ssma_selection.py
+python scripts/run_stage.py balanced_oracle
+python scripts/run_stage.py ssma_oracle
 ```
 
-This is computationally expensive. The paper reports fold 0 only for SSMA.
+The second command replays the [114 published contexts](src/lucos/SSMA/ssma_oracle_indices.json)
+across 38 datasets and three budgets on repeat 0, fold 0. By default it evaluates
+TabPFN-3, TabICL v2 and TabFM. To run just one evaluator on a single dataset, use
+the following command. The launcher gives the run its own experiment ID.
 
-## Configuration Files
-
-Main configurations live in:
-
-```text
-src/lucos/unsupervised_context_selection/config/
+```bash
+python scripts/run_stage.py ssma_oracle --datasets blood-transfusion-service-center --evaluator TabICLv2
 ```
 
-- `config_exp2_LUCoS.yaml`: main LUCoS benchmark.
-- `config_exp1_SSMA.yaml`: context sensitivity experiment using balanced random
-  selection and SSMA selections.
+To search for new subsets, run [SSMA](src/lucos/SSMA/search.py) and pass its output
+to the evaluator under a new experiment ID. The search uses a stratified validation
+split within the training fold. The [reproduction notes](docs/reproduction.md#supervised-ssma-reference)
+describe the search parameters and the mapping back to training-row positions.
 
-SSMA-specific configuration lives in:
-
-```text
-src/lucos/SSMA/config_ssma.yaml
+```bash
+lucos-ssma --datasets blood-transfusion-service-center --device cuda --out artifacts/ssma/indices.json
+python scripts/run_stage.py ssma_oracle --datasets blood-transfusion-service-center --override instance_selection.0.undersampling_methods.0.params.indices_file=artifacts/ssma/indices.json --override experiment.exp_id=ssma_new
 ```
-
-The most important experimental knobs are:
-
-- `benchmark.suitename`: usually `OpenML-CC18`.
-- `benchmark.max_classes`: `10` in the paper.
-- `experiment.subsampler_nclasses_multipliers`: `[1, 2, 4, 8, 16, 32]`.
-- `instance_selection`: representation spaces and selectors.
-- `original_space_evaluation`: downstream evaluators.
-
-## Data
-
-The code downloads OpenML tasks through the OpenML Python API and caches them
-under `datasets/openml/`. The repository includes Excel metadata snapshots for:
-
-- `datasets/OpenML-CC18.xlsx`
-
-For the paper benchmark, only classification datasets with at most ten classes
-are used, yielding 67 OpenML-CC18 datasets.
 
 ## Outputs and Checkpoints
 
-The experiment runner is restart-friendly:
+| Location | Contents |
+| --- | --- |
+| `checkpoints/TabClustPFN/` | Pretrained encoder weights |
+| `artifacts/experiments/unsupervised_context_selection/data/checkpoints/` | Shared training-fold embeddings and selected positions |
+| `artifacts/experiments/lucos_tabarena_v3/data/raw/` | Main selection and evaluation CSV files |
+| `artifacts/ssma/indices.json` | Training-fold positions from a new SSMA search |
+| `artifacts/metrics/` | Consolidated CSV files created by the commands below |
+| `artifacts/paper/` | Regenerated statistics, tables and figures |
 
-- Existing result keys are detected and skipped unless recomputation is enabled.
-- Selector outputs are cached as masks under `checkpoints/Undersampling/`.
-- Encoder outputs are cached under `checkpoints/encoders/`.
-- Evaluator logits can be checkpointed under `checkpoints/evaluators/`.
-- Raw result CSV files are backed up with `.bak` files to save them from file corruption while write/read.
-
-K-Medoids can optionally cache full pairwise distance matrices. This can save
-time but may consume substantial disk space for large datasets.
+The [experiment loop](src/lucos/unsupervised_context_selection/run.py) reuses completed results when resuming.
+Set `--override +experiment.recompute_evaluator=true` to recompute evaluations.
+Use a fresh cache when changing encoder weights, preprocessing or selection settings.
+The experiment ID controls the results directory. Several stages share the same cache.
 
 ## Statistical Analysis
 
-The paper compares methods at the dataset level after averaging runs and folds.
-The analysis includes:
+### Collect results from a local run
 
-- AUC as the primary metric, with ACC and macro-F1 as supporting metrics.
-- Mean performance and mean rank across datasets.
-- Friedman tests and Nemenyi critical-distance comparisons.
-- Paired Wilcoxon signed-rank tests against random selection with
-  Benjamini-Hochberg correction.
-- Mann-Whitney U tests for Rescue/Boost decomposition analyses.
-- Leave-one-dataset-out and progressive dataset-removal robustness checks.
+After the main experiment, merge the per-split evaluation and selection files.
+The selection files contain the class counts used in the coverage analysis.
 
-The plotting and aggregation scripts implement these analyses for the result
-tables and figures.
+```bash
+python scripts/analysis/collect_all.py artifacts/experiments/lucos_tabarena_v3 artifacts/metrics/allmetrics_v3_final.csv.gz
+python scripts/analysis/collect_all.py artifacts/experiments/lucos_tabarena_v3 artifacts/metrics/selections_v3_final.csv.gz --selections
+```
+
+Repeat collection for the other evaluators and supervised references. The
+[reproduction guide](docs/reproduction.md#collect-experiment-output) describes
+the additional outlier diagnostics and the complete list of analysis inputs.
+
+### Rebuild the paper from archived metrics
+
+If you already have the [paper metrics and selections](docs/reproduction.md#archived-metrics),
+you can skip model inference. Place the eleven compressed CSV files in `artifacts/metrics/`.
+These files are distributed separately from the source checkout.
+
+```bash
+python scripts/reproduce.py artifacts/metrics --out artifacts/paper
+```
+
+This generates 15 LaTeX table fragments in `tables/`, five PDF figures in `figures/` and
+machine-readable results in `statistics/` under `artifacts/paper/`. If the input
+archive also contains the reference JSON files, compare the regenerated statistics
+with the published values using the following command.
+
+```bash
+python scripts/analysis/verify_statistics.py artifacts/metrics artifacts/paper/statistics
+```
+
+The [main analysis](scripts/analysis/paper_stats.py) averages seeds within each split
+and then averages splits within each dataset. Each dataset contributes one paired
+observation per method and budget. Friedman and Nemenyi tests compare the selectors.
+The [cross-model analysis](scripts/analysis/cross_model.py) repeats the comparisons
+with TabICL v2 and TabFM.
 
 ## Known Limitations
 
-These limitations come from the paper and current codebase:
-
-- Classification only; regression support is left for future work.
-- Main benchmark is limited to tasks with at most 10 classes because of
-  TabPFN-2.5 constraints.
-- K-Medoids requires pairwise distances and can be expensive on large pools.
-- The default representation is TabClustPFN; other tabular embedding models are
-  not part of the main claim.
+- A label-free selector can miss a class even when the budget allows one row per class. The benchmark uses the known class count to set the budget.
+- SSMA covers one split per dataset. A fresh search can yield different subsets. Use the published row indices to reproduce the paper comparison.
+- The paper used TabFM without context caching for 1C–4C on repeats 0–4. To reproduce those splits, append `--override evaluation.0.params.cache_context=false` and `--repeats 0 1 2 3 4` to `evaluate_tabfm`. The 8C–32C runs used caching.
+- Some TabFM fits failed with two or four selected rows. The cross-model analysis assigns AUC 0.5 to failed fits and reports a sensitivity analysis.
 
 ## Citation
 
 ```bibtex
 @article{ipas2026lucos,
-  title   = {LUCoS: Latent Unsupervised Context Selection for Tabular Foundation Models},
+  title   = {Class Coverage Drives Label-Free Context Selection for Tabular Foundation Models},
   author  = {Ipas, Oroel and Gomez-Trenado, Guillermo and Romero-Zaliz, Rocio and Triguero, Isaac},
   journal = {arXiv preprint arXiv:2605.27254},
   year    = {2026}
@@ -341,4 +333,4 @@ These limitations come from the paper and current codebase:
 
 ## License
 
-This project is licensed under the MIT License. See the LICENSE file for details.
+This project is released under the [MIT License](LICENSE).

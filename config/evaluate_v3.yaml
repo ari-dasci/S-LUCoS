@@ -1,0 +1,138 @@
+benchmark:
+  suitename: tabarena-v0.1
+  lite: false
+  only_classification: true
+  max_classes: 10
+  min_size: null
+  max_size: null
+  min_samples: null
+  max_samples: null
+  min_features: null
+  max_features: null
+  min_ir: null
+  max_ir: null
+  dataset_names: null
+  ascending: true
+  repeats: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  folds: [0, 1, 2]
+
+instance_selection:
+
+  - instance_selection_space:
+      target: lucos.unsupervised_context_selection.encoders.OriginalSpaceEncoder
+    instance_selection_preprocessor:
+      target: lucos.utils.preprocessing.TabularDistancePreprocessor
+    undersampling_methods:
+      - target: lucos.unsupervised_context_selection.instance_selection.AllSampler
+        n_runs: 1
+      - target: lucos.unsupervised_context_selection.instance_selection.RandomUnderSampler
+        n_runs: 5
+        params:
+          mode: Unsupervised
+      - target: lucos.unsupervised_context_selection.instance_selection.KMedoidsUnderSampler
+        n_runs: 1
+        params:
+          init: build
+          method: fasterpam
+          metric: euclidean
+          save_distance_matrices: false
+      - target: lucos.unsupervised_context_selection.instance_selection.KMedoidsUnderSampler
+        n_runs: 5
+        params:
+          init: k-medoids++
+          method: alternate
+          metric: euclidean
+          save_distance_matrices: false
+      - target: lucos.unsupervised_context_selection.instance_selection.KCenterGreedySampler
+        n_runs: 5
+        params:
+          metric: euclidean
+      - target: lucos.unsupervised_context_selection.instance_selection_ext.MaxHerdingLowMemUnderSampler
+        n_runs: 1
+      - target: lucos.unsupervised_context_selection.instance_selection_ext.RDSSChunkedUnderSampler
+        n_runs: 1
+        params:
+          bandwidth: fixed
+      - target: lucos.unsupervised_context_selection.instance_selection_ext.RDSSChunkedUnderSampler
+        n_runs: 1
+        params:
+          bandwidth: median
+      - target: lucos.unsupervised_context_selection.instance_selection_ext.ZCoreSeededUnderSampler
+        n_runs: 5
+        params:
+          num_workers: 4
+
+  - instance_selection_space:
+      target: lucos.unsupervised_context_selection.encoders.TabClustPFNEncoder
+    instance_selection_preprocessor: null
+    undersampling_methods:
+      - target: lucos.unsupervised_context_selection.instance_selection.KMedoidsUnderSampler
+        n_runs: 1
+        params:
+          init: build
+          method: fasterpam
+          metric: euclidean
+          save_distance_matrices: false
+      - target: lucos.unsupervised_context_selection.instance_selection.KMedoidsUnderSampler
+        n_runs: 5
+        params:
+          init: k-medoids++
+          method: alternate
+          metric: euclidean
+          save_distance_matrices: false
+      - target: lucos.unsupervised_context_selection.instance_selection.KCenterGreedySampler
+        n_runs: 5
+        params:
+          metric: euclidean
+      - target: lucos.unsupervised_context_selection.instance_selection_ext.MaxHerdingLowMemUnderSampler
+        n_runs: 1
+      - target: lucos.unsupervised_context_selection.instance_selection_ext.RDSSChunkedUnderSampler
+        n_runs: 1
+        params:
+          bandwidth: fixed
+      - target: lucos.unsupervised_context_selection.instance_selection_ext.RDSSChunkedUnderSampler
+        n_runs: 1
+        params:
+          bandwidth: median
+      - target: lucos.unsupervised_context_selection.instance_selection_ext.ZCoreSeededUnderSampler
+        n_runs: 5
+        params:
+          num_workers: 4
+
+evaluation:
+  - target: lucos.unsupervised_context_selection.evaluators.TabPFNv3
+    params:
+      use_checkpoint: false
+
+aggregation:
+  section_name: LUCoS
+  write_aggregation_report: true
+  create_results_tables_by_evaluator: true
+
+wandb:
+  enabled: false
+  project: lucos_context_selection
+  entity: null
+  mode: disabled
+  tags: []
+
+plotting:
+  decision_boundary_projection_method: PLS-DA
+  plot_per_dataset_AUC_curve: false
+
+experiment:
+  exp_id: tabarena_v3
+  verbose: true
+  device: default
+  save_results_every_appends: 3
+  subsampler_train_percentages: []
+  subsampler_nclasses_multipliers: [1, 2, 4, 8, 16, 32]
+
+hydra:
+  run:
+    dir: artifacts/experiments/lucos_tabarena/data/hydra/${hydra.job.config_name}/${now:%Y-%m-%d}/${now:%H-%M-%S}
+  sweep:
+    dir: artifacts/experiments/lucos_tabarena/data/hydra/${hydra.job.config_name}/multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    subdir: ${hydra.job.num}
+  job:
+    chdir: false

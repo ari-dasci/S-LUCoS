@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lucos"
-version = "0.1.0"
-description = "Latent Unsupervised Context Selection for Tabular Foundation Models."
+version = "2.0.0"
+description = "Latent unsupervised context selection for tabular foundation models"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [
   { name = "Oroel Ipas" },
@@ -15,53 +15,43 @@ authors = [
   { name = "Rocio Romero-Zaliz" },
   { name = "Isaac Triguero" },
 ]
-keywords = [
-  "active learning",
-  "context selection",
-  "tabular foundation models",
-  "tabular data",
-  "unsupervised learning",
-]
-classifiers = [
-  "Development Status :: 3 - Alpha",
-  "Intended Audience :: Science/Research",
-  "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.10",
-  "Topic :: Scientific/Engineering :: Artificial Intelligence",
-]
 dependencies = [
-  "numpy>=1.24,<2",
-  "pandas>=2.0.0,<3",
-  "scipy>=1.9.0",
-  "scikit-learn>=1.0.0",
-  "xgboost>=1.7.0",
-  "omegaconf>=2.1.0",
-  "openml>=0.10.0",
-  "openpyxl>=3.0.0",
-  "tqdm>=4.60.0",
-  "torch>=2.0.0",
-  "einops>=0.7.0",
-  "tabicl>=2.1.1",
-  "tabpfn>=8.0.0",
-  "scikit-learn-extra>=0.3.0",
-  "nvidia-ml-py>=13.0.0",
-  "psutil>=5.9.0",
-  "matplotlib>=3.5.0",
-  "scikit-posthocs>=0.12.0",
-  "wandb>=0.15.0",
-  "torchmetrics>=1.0.0",
-  "transformers>=4.30.0",
+  "numpy>2.0,<2.4", "pandas>=2,<3", "scipy>=1.9", "scikit-learn>=1.0",
+  "hydra-core>=1.3", "omegaconf>=2.1", "openml==0.15.1", "openpyxl>=3.1",
+  "torch==2.7.1", "tqdm>=4.60", "einops>=0.7", "psutil>=5.9", "kmedoids==0.5.5",
 ]
 
-[project.urls]
-Paper = "https://arxiv.org/abs/2605.27254"
+[project.optional-dependencies]
+models = [
+  "tabpfn==8.0.7", "tabicl==2.1.1",
+  "tabfm[pytorch] @ git+https://github.com/google-research/tabfm.git@cb6ba46b7ebc9a6581a81827e14e9c246202afb9",
+]
+analysis = ["matplotlib>=3.5", "scikit-posthocs>=0.12", "seaborn>=0.13"]
+test = ["pytest>=8", "ruff>=0.9"]
+
+[project.scripts]
+lucos-encode = "lucos.unsupervised_context_selection.encode:main"
+lucos-run = "lucos.unsupervised_context_selection.run:main"
+lucos-ssma = "lucos.SSMA.search:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-namespaces = true
 
 [tool.setuptools.package-data]
-"lucos.SSMA" = ["*.yaml", "README.md"]
-"lucos.unsupervised_context_selection" = ["README.MD", "config/*.yaml"]
-"lucos.unsupervised_context_selection.agg_results_and_plot" = ["README.md"]
-"lucos.utils" = ["README.md"]
+"lucos.SSMA" = ["ssma_oracle_indices.json"]
+
+[tool.setuptools.data-files]
+"share/lucos/config" = ["config/*.yaml"]
+"share/lucos/datasets" = ["datasets/tabarena-v0.1.xlsx"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 108
+target-version = "py312"
+exclude = ["libs", "artifacts", "checkpoints"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

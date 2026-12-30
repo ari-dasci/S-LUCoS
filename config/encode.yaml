@@ -1,0 +1,34 @@
+benchmark:
+  suitename: tabarena-v0.1
+  lite: false
+  only_classification: true
+  max_classes: 10
+  min_size: null
+  max_size: null
+  min_samples: null
+  max_samples: null
+  min_features: null
+  max_features: null
+  min_ir: null
+  max_ir: null
+  dataset_names: null
+  ascending: true
+  repeats: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  folds: [0, 1, 2]
+
+encoders:
+  - target: lucos.unsupervised_context_selection.encoders.TabClustPFNEncoder
+    params:
+      use_cache: true
+
+experiment:
+  device: default
+
+hydra:
+  run:
+    dir: artifacts/experiments/lucos_tabarena/data/hydra/${hydra.job.config_name}/${now:%Y-%m-%d}/${now:%H-%M-%S}
+  sweep:
+    dir: artifacts/experiments/lucos_tabarena/data/hydra/${hydra.job.config_name}/multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    subdir: ${hydra.job.num}
+  job:
+    chdir: false
